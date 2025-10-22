@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>4SIXSEVEN – Recipe Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; }
+    form { display: flex; gap: .5rem; margin-bottom: 1rem; }
+    input, button { padding: .6rem .8rem; font-size: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 1rem; }
+    .title { font-weight: 600; margin: .25rem 0 .5rem; }
+    .muted { color: #555; font-size: .9rem; }
+    .pill { display: inline-block; padding: .2rem .5rem; border-radius: 999px; background: #f2f2f2; margin: .15rem .3rem .15rem 0; }
+    .steps { white-space: pre-wrap; }
+  </style>
+</head>
+
+
+<body>
+
+  <h1>Recipe Reccomendation Engine – Recipe Demo</h1>
+
+  <form id="searchForm">
+    <input id="ing" placeholder="ingredients (e.g. chicken,tomato,garlic)" size="40" />
+    <button type="submit">Search</button>
+    <button type="button" id="demoBtn">Demo</button>
+  </form>
+
+  <div id="status" class="muted"></div>
+  <div id="results" class="grid"></div>
+
+  <template id="cardTmpl">
+    <div class="card">
+      <div class="title"></div>
+      <img class="img" alt="" style="width:100%;height:auto;border-radius:8px;display:none;">
+      <div class="muted match"></div>
+      <div class="used"></div>
+      <div class="missed"></div>
+      <button class="detailsBtn" style="margin-top:.5rem;">View details</button>
+      <div class="details muted" style="margin-top:.5rem;"></div>
+    </div>
+  </template>
+
+  <script>
+    const form = document.getElementById('searchForm');
+    const ing = document.getElementById('ing');
+    const results = document.getElementById('results');
+    const statusEl = document.getElementById('status');
+    const tmpl = document.getElementById('cardTmpl');
+
+    document.getElementById('demoBtn').onclick = () => {
+      ing.value = "chicken,tomato,garlic";
+      form.requestSubmit();
+    };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const q = ing.value.trim();
+      if (!q) return;
+      statusEl.textContent = "Searching…";
+      results.innerHTML = "";
+      try {
+        const r = await fetch(`/recipes?ingredients=${encodeURIComponent(q)}&limit=5`);
+        const data = await r.json();
+
+        statusEl.textContent = `Found ${data.count} recipes` + (data.note ? ` (${data.note})` : "");
+        (data.results || []).forEach(rec => addCard(rec));
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Error fetching recipes";
+      }
+    };
+
+    function addCard(rec) {
+      const node = tmpl.content.firstElementChild.cloneNode(true);
+      node.querySelector('.title').textContent = rec.title || '(no title)';
+      const img = node.querySelector('.img');
+      if (rec.image) { img.src = rec.image; img.style.display = 'block'; }
+      const match = node.querySelector('.match');
+      const used = rec.usedIngredientCount ?? null;
+      const missed = rec.missedIngredientCount ?? null;
+      match.textContent = `Source: ${rec.source || "unknown"}`
+        + (used!=null && missed!=null ? ` • used ${used} / missed ${missed}` : "");
+      const usedEl = node.querySelector('.used');
+      const missedEl = node.querySelector('.missed');
+      if (Array.isArray(rec.usedIngredients)) {
+        usedEl.innerHTML = `<div class="muted">Used:</div>` + rec.usedIngredients.map(x => `<span class="pill">${x}</span>`).join("");
+      }
+      if (Array.isArray(rec.missedIngredients)) {
+        missedEl.innerHTML = `<div class="muted">Missing:</div>` + rec.missedIngredients.map(x => `<span class="pill">${x}</span>`).join("");
+      }
+      const detailsBtn = node.querySelector('.detailsBtn');
+      const detailsDiv = node.querySelector('.details');
+      detailsBtn.onclick = async () => {
+        detailsBtn.disabled = true;
+        detailsBtn.textContent = "Loading…";
+        try {
+          const r = await fetch(`/recipes/${rec.id}`);
+          const d = await r.json();
+          const steps = (d.steps || []).map(s => `${s.n}. ${s.step}`).join("\n");
+          detailsDiv.innerHTML =
+            `<div>Ready in: ${d.readyInMinutes ?? "?"} min • Servings: ${d.servings ?? "?"}</div>
+             <div><a href="${d.sourceUrl || '#'}" target="_blank" rel="noopener">Source</a></div>
+             <pre class="steps">${(steps || "(no step-by-step instructions)")}</pre>`;
+        } catch (err) {
+          detailsDiv.textContent = "Failed to load details.";
+        } finally {
+          detailsBtn.textContent = "View details";
+          detailsBtn.disabled = false;
+        }
+      };
+      results.appendChild(node);
+    }
+  </script>
+</body>
+</html>
